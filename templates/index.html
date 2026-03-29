@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AfetRota BKZS · Uydu Destekli Rota Karar Desteği</title>
+  <meta name="description" content="Uydu görüntüsü ve risk katmanları üzerinden kurtarma ekipleri için en güvenli tahliye ve erişim rotasını oluşturan karar destek sistemi.">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand-block">
+        <h1 class="brand-title">AfetRota BKZS</h1>
+        <p class="brand-sub">Afet Yönetiminde Yerli Uydu Verisi Entegrasyonu</p>
+      </div>
+      <div class="top-bar-right">
+        <div class="status-chip" title="Simülasyon oturumu aktif"><span class="dot" aria-hidden="true"></span>Sistem Aktif</div>
+        <p class="quick-hint">UYDU · RİSK MASKE · A* ROTALAMA</p>
+      </div>
+    </header>
+
+    <div class="app">
+      <aside class="left-panel" aria-label="Kontrol ve rota analizi">
+        <header class="left-panel__head">
+          <p class="panel-section-label">Kontrol Paneli</p>
+          <div class="left-panel__head-row" aria-hidden="true">
+            <span class="left-panel__rail"></span>
+          </div>
+        </header>
+
+        <div class="left-panel__scroll">
+
+          <!-- Kart 01: Ekip / Araç Modu -->
+          <section class="card card--control" aria-labelledby="card-mode-heading">
+            <div class="card__title-row">
+              <span class="card__index">01</span>
+              <h3 class="card__title" id="card-mode-heading">Ekip / Araç Modu</h3>
+            </div>
+            <div class="select-wrapper">
+              <select id="modeSelect" aria-label="Ekip veya araç modunu seçin">
+                <option value="yaya">🚶 Yaya Ekibi</option>
+                <option value="ambulans">🚑 Ambulans</option>
+                <option value="itfaiye">🚒 İtfaiye</option>
+                <option value="zirhli">🛡️ Zırhlı Araç</option>
+              </select>
+            </div>
+            <div class="mode-hint-grid" id="modeHintGrid" aria-live="polite">
+              <div class="mode-hint-item" data-mode="yaya"><strong>Yaya Ekibi</strong>Dar geçişler ve yaya erişimine uygun güzergâh önceliği.</div>
+              <div class="mode-hint-item" data-mode="ambulans"><strong>Ambulans</strong>Hızlı medikal müdahale için optimize sürat profili.</div>
+              <div class="mode-hint-item" data-mode="itfaiye"><strong>İtfaiye</strong>Ağır müdahale aracı; dar alanlarda ek maliyet uygulanır.</div>
+              <div class="mode-hint-item" data-mode="zirhli"><strong>Zırhlı Araç</strong>Kırmızı kısıtlı bölgelere yalnızca bu mod erişebilir.</div>
+            </div>
+            <div class="mode-note">
+              Kırmızı (kısıtlı) bölgeler yalnızca <b>Zırhlı Araç</b> modunda geçilebilir; diğer modlarda bu alanlar engellenir.
+            </div>
+          </section>
+
+          <!-- Kart 02: Katmanlar ve müdahale -->
+          <section class="card card--control" aria-labelledby="card-layers-heading">
+            <div class="card__title-row">
+              <span class="card__index">02</span>
+              <h3 class="card__title" id="card-layers-heading">Katmanlar ve Müdahale</h3>
+            </div>
+            <div class="toggle-list">
+              <label class="toggle-row" for="toggleRisk">
+                <span class="label">Uydu risk katmanı (overlay)</span>
+                <input type="checkbox" id="toggleRisk" checked>
+              </label>
+              <label class="toggle-row" for="toggleAlt">
+                <span class="label">Alternatif rotaları çiz</span>
+                <input type="checkbox" id="toggleAlt" checked>
+              </label>
+              <label class="toggle-row" for="closeRoadMode">
+                <span class="label">Yol kapatma modu</span>
+                <input type="checkbox" id="closeRoadMode">
+              </label>
+            </div>
+            <div class="actions-row">
+              <button type="button" class="btn btn-primary" id="recalcRouteBtn">
+                <span class="btn-spinner" aria-hidden="true"></span>
+                <span class="btn-text">Yeniden Rota Oluştur</span>
+              </button>
+              <button type="button" class="btn btn-ghost" id="clearClosuresBtn">
+                <span class="btn-text">Kapanan Yolları Temizle</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Kart 03: Canlı durum -->
+          <section class="card card--live" aria-labelledby="card-live-heading">
+            <div class="card__title-row">
+              <span class="card__index">03</span>
+              <h3 class="card__title" id="card-live-heading">Canlı Durum</h3>
+            </div>
+            <div class="live-stack">
+              <div id="systemAlert" class="flash-bar flash-bar--inline" role="status" aria-live="assertive"></div>
+              <p class="live-feed" id="liveFeed">
+                Başlangıç seçilmedi. Haritada <code>tıklayarak</code> operasyon başlangıcını işaretleyin.
+                Yol kapatma modunda her tıklama kapanmış segment olarak kaydolur ve rota otomatik yenilenir.
+              </p>
+            </div>
+          </section>
+
+          <!-- Kart 04: Rota analizi -->
+          <section class="card result-card card--result" aria-labelledby="card-result-heading">
+            <div class="card__title-row">
+              <span class="card__index">04</span>
+              <h3 class="card__title" id="card-result-heading">Rota Analizi</h3>
+            </div>
+            <div id="resultBox">
+              <div class="result-empty">
+                <div class="icon-placeholder" aria-hidden="true">◇</div>
+                <div>Henüz rota üretilmedi. Haritadan başlangıç seçin; sistem sarı toplanma alanlarına göre en güvenli ana ve yedek rotaları hesaplar.</div>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </aside>
+
+      <main class="map-panel">
+        <div class="map-frame">
+          <div class="map-wrap" id="mapWrap">
+            <img id="baseMap" src="{{ url_for('static', filename='normal_harita.png') }}" alt="Taban uydu / normal harita">
+            <img id="riskMap" src="{{ url_for('static', filename='risk_haritasi.png') }}" alt="Risk maskesi katmanı">
+            <canvas id="routeCanvas" width="800" height="533"></canvas>
+            <div class="coord-hud" id="coordHud" aria-hidden="true">—</div>
+            <div class="map-loading-overlay" id="mapLoadingOverlay" aria-hidden="true">
+              <div class="map-loading-spinner"></div>
+            </div>
+            <div class="map-legend" aria-hidden="true">
+              <div class="lg-title">Lejant</div>
+              <div class="legend-row"><span class="legend-swatch green"></span>Güvenli yol</div>
+              <div class="legend-row"><span class="legend-swatch red"></span>Riskli / kısıtlı</div>
+              <div class="legend-row"><span class="legend-swatch yellow"></span>Toplanma alanı</div>
+              <div class="legend-row"><span class="legend-swatch blue"></span>Ana rota</div>
+              <div class="legend-row"><span class="legend-swatch blue-dashed"></span>Alternatif rota</div>
+              <div class="legend-row"><span class="legend-swatch block"></span>Kapanan yol</div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+<script>
+(function () {
+  const baseMap        = document.getElementById("baseMap");
+  const riskMap        = document.getElementById("riskMap");
+  const canvas         = document.getElementById("routeCanvas");
+  const ctx            = canvas.getContext("2d");
+  const modeSelect     = document.getElementById("modeSelect");
+  const toggleRisk     = document.getElementById("toggleRisk");
+  const toggleAlt      = document.getElementById("toggleAlt");
+  const closeRoadMode  = document.getElementById("closeRoadMode");
+  const resultBox      = document.getElementById("resultBox");
+  const clearClosuresBtn = document.getElementById("clearClosuresBtn");
+  const recalcRouteBtn   = document.getElementById("recalcRouteBtn");
+  const liveFeed       = document.getElementById("liveFeed");
+  const coordHud       = document.getElementById("coordHud");
+  const modeHintGrid   = document.getElementById("modeHintGrid");
+  const systemAlert    = document.getElementById("systemAlert");
+  const mapLoadingOverlay = document.getElementById("mapLoadingOverlay");
+
+  let lastStart    = null;
+  let lastResponse = null;
+  let alertTimer   = null;
+
+  const COLORS = {
+    mainRoute:   "#38bdf8",
+    altRoute:    "rgba(125, 211, 252, 0.88)",
+    startFill:   "#f472b6",
+    startRing:   "#ffffff",
+    goalFill:    "#facc15",
+    goalRing:    "#0f172a",
+    blockedFill: "rgba(15, 23, 42, 0.92)",
+    blockedRing: "#f87171"
+  };
+
+  /* ── Canvas boyut senkronizasyonu ──────────────────── */
+  function syncCanvasSize() {
+    const w = baseMap.naturalWidth  || 800;
+    const h = baseMap.naturalHeight || 533;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width  = w;
+      canvas.height = h;
+    }
+    redraw();
+  }
+  if (baseMap.complete) syncCanvasSize();
+  baseMap.addEventListener("load", syncCanvasSize);
+
+  /* ── Çizim yardımcıları ─────────────────────────────── */
+  function clearCanvas() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function drawGlowCircle(x, y, r, fill, stroke, lineWidth) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, r + 5, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(56, 189, 248, 0.12)";
+    ctx.fill();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth   = lineWidth || 2;
+      ctx.stroke();
+    }
+  }
+
+  function drawStartMarker(x, y) {
+    drawGlowCircle(x, y, 9, COLORS.startFill, COLORS.startRing, 2.5);
+    ctx.save();
+    ctx.fillStyle = "#fff";
+    ctx.font      = "bold 11px Inter, Segoe UI, sans-serif";
+    ctx.shadowColor = "rgba(0,0,0,0.55)";
+    ctx.shadowBlur  = 4;
+    ctx.fillText("BAŞLANGIÇ", x + 13, y - 10);
+    ctx.restore();
+  }
+
+  function drawAltGoalDot(x, y) {
+    ctx.beginPath();
+    ctx.arc(x, y, 6, 0, Math.PI * 2);
+    ctx.fillStyle   = "rgba(250, 204, 21, 0.82)";
+    ctx.fill();
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth   = 1.5;
+    ctx.stroke();
+  }
+
+  function drawGoalMarker(x, y) {
+    const r = 11;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const ang = (i * 4 * Math.PI / 5) - Math.PI / 2;
+      const px  = Math.cos(ang) * r;
+      const py  = Math.sin(ang) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else         ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle   = COLORS.goalFill;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.goalRing;
+    ctx.lineWidth   = 2;
+    ctx.stroke();
+    ctx.restore();
+    ctx.save();
+    ctx.fillStyle   = "#fef08a";
+    ctx.font        = "bold 11px Inter, Segoe UI, sans-serif";
+    ctx.shadowColor = "rgba(0,0,0,0.55)";
+    ctx.shadowBlur  = 4;
+    ctx.fillText("TOPLANMA", x + 14, y + 4);
+    ctx.restore();
+  }
+
+  function drawBlocked(points) {
+    for (const p of points) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 12, 0, Math.PI * 2);
+      ctx.fillStyle = COLORS.blockedFill;
+      ctx.fill();
+      ctx.strokeStyle = COLORS.blockedRing;
+      ctx.lineWidth   = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = "#fca5a5";
+      ctx.lineWidth   = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(p.x - 5, p.y - 5); ctx.lineTo(p.x + 5, p.y + 5);
+      ctx.moveTo(p.x + 5, p.y - 5); ctx.lineTo(p.x - 5, p.y + 5);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawPath(points, color, width, dashed) {
+    if (!points || points.length < 2) return;
+    ctx.beginPath();
+    ctx.setLineDash(dashed ? [12, 8] : []);
+    ctx.strokeStyle = color;
+    ctx.lineWidth   = width;
+    ctx.lineJoin    = "round";
+    ctx.lineCap     = "round";
+    ctx.shadowColor = dashed ? "rgba(125, 211, 252, 0.30)" : "rgba(56, 189, 248, 0.38)";
+    ctx.shadowBlur  = dashed ? 5 : 10;
+    ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i++) {
+      ctx.lineTo(points[i].x, points[i].y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.shadowBlur = 0;
+  }
+
+  function redraw() {
+    clearCanvas();
+    if (!lastResponse) return;
+
+    if (toggleAlt.checked && lastResponse.alternatives) {
+      for (const alt of lastResponse.alternatives) {
+        drawPath(alt.path, COLORS.altRoute, 3, true);
+        drawAltGoalDot(alt.goal.x, alt.goal.y);
+      }
+    }
+
+    drawPath(lastResponse.best_path, COLORS.mainRoute, 5, false);
+    drawStartMarker(lastResponse.start.x, lastResponse.start.y);
+    drawGoalMarker(lastResponse.best_goal.x, lastResponse.best_goal.y);
+
+    if (lastResponse.blocked_points && lastResponse.blocked_points.length) {
+      drawBlocked(lastResponse.blocked_points);
+    }
+  }
+
+  /* ── Skor yardımcıları ──────────────────────────────── */
+  function scoreTierClass(score) {
+    if (score >= 80) return "score-tier-5";
+    if (score >= 60) return "score-tier-4";
+    if (score >= 40) return "score-tier-3";
+    if (score >= 20) return "score-tier-2";
+    return "score-tier-1";
+  }
+
+  function scoreBarColor(score) {
+    if (score >= 80) return "#22c55e";
+    if (score >= 60) return "#4ade80";
+    if (score >= 40) return "#eab308";
+    if (score >= 20) return "#fb923c";
+    return "#ef4444";
+  }
+
+  function roadStatusText(count) {
+    if (!count) return "Açık — müdahale kaydı yok";
+    return `${count} segment kapatıldı · yeniden planlama aktif`;
+  }
+
+  function routeCardDescription(isPrimary, score, idx) {
+    if (isPrimary) {
+      if (score >= 75) return "Önerilen güzergâh: risk marjı yüksek, birincil tahliye hattı.";
+      if (score >= 55) return "Dengeli seçim: süre ve güvenlik arasında optimum nokta.";
+      return "Mevcut kısıtlar altında bulunan en uygun birincil hat.";
+    }
+    if (idx === 0) return "Daha kısa olabilir; güvenlik profili ana rotaya göre farklılık gösterebilir.";
+    return "Yoğunluk veya kapanma durumunda kullanılabilecek yedek hat.";
+  }
+
+  /* ── Sonuç render ───────────────────────────────────── */
+  function renderResult(data) {
+    const tier   = scoreTierClass(data.safety_score);
+    const barCol = scoreBarColor(data.safety_score);
+    const rcy    = typeof data.risk_corridor_pct === "number" ? data.risk_corridor_pct : 0;
+
+    let restrictedNote = "Rota; güvenli (yeşil) ve toplanma (sarı) ağı üzerinden kurgulanmıştır. Kırmızı bölgeler yalnızca zırhlı modda geçilebilir.";
+    if (data.can_use_red && rcy > 0) {
+      restrictedNote = `Zırhlı koridor kullanımı: güzergâhın yaklaşık <b>%${rcy}</b> kısmı kısıtlı (kırmızı) katmandan geçmektedir.`;
+    }
+
+    const alts = data.alternatives || [];
+    let altHtml = `
+      <div class="route-card primary">
+        <div class="rc-head">
+          Ana Rota
+          <span class="rc-badge">BİRİNCİL</span>
+        </div>
+        <div class="rc-meta">
+          <span>Güvenlik</span><b>${data.safety_score}/100 · ${data.safety_text}</b>
+          <span>Tahmini süre</span><b>${data.eta_min} dk</b>
+          <span>Maliyet</span><b>${data.path_cost}</b>
+          <span>Uzunluk</span><b>${data.distance_px} px</b>
+        </div>
+        <div class="rc-desc">${routeCardDescription(true, data.safety_score, -1)}</div>
+      </div>`;
+
+    alts.forEach((alt, i) => {
+      altHtml += `
+        <div class="route-card">
+          <div class="rc-head">
+            Alternatif ${i + 1}
+            <span class="rc-badge">YEDEK</span>
+          </div>
+          <div class="rc-meta">
+            <span>Güvenlik</span><b>${alt.safety_score}/100 · ${alt.safety_text}</b>
+            <span>Tahmini süre</span><b>${alt.eta_min} dk</b>
+            <span>Maliyet</span><b>${alt.path_cost}</b>
+            <span>Uzunluk</span><b>${alt.distance_px} px</b>
+          </div>
+          <div class="rc-desc">${routeCardDescription(false, alt.safety_score, i)}</div>
+        </div>`;
+    });
+
+    resultBox.innerHTML = `
+      <div class="metrics-grid">
+        <div class="score-hero ${tier}">
+          <div class="score-value">${data.safety_score}</div>
+          <div class="score-label">${data.safety_text} · Güvenlik skoru (0–100)</div>
+          <div class="score-bar-wrap"><div class="score-bar" style="width:${data.safety_score}%;background:${barCol}"></div></div>
+        </div>
+        <div class="metric-tile">
+          <div class="k">Tahmini varış</div>
+          <div class="v">${data.eta_min} dk</div>
+        </div>
+        <div class="metric-tile">
+          <div class="k">Rota uzunluğu</div>
+          <div class="v">${data.distance_px} px</div>
+        </div>
+        <div class="metric-tile wide">
+          <div class="k">Seçilen ekip / araç</div>
+          <div class="v">${data.mode_label}${data.can_use_red ? " · Kırmızı koridor erişimi aktif" : ""}</div>
+        </div>
+        <div class="metric-tile wide">
+          <div class="k">Yol durumu</div>
+          <div class="v">${roadStatusText(data.closed_road_count)}</div>
+        </div>
+        <div class="metric-tile wide">
+          <div class="k">Hedef toplanma alanı</div>
+          <div class="v">Sarı küme merkezi · (${data.best_goal.x}, ${data.best_goal.y})</div>
+        </div>
+      </div>
+      <p style="margin:0.85rem 0 0;font-size:0.80rem;line-height:1.55;color:#7a8fb0;">${restrictedNote}</p>
+      <div class="alt-panel-title">Rota Seçenekleri</div>
+      <div class="route-cards">${altHtml}</div>
+    `;
+  }
+
+  /* ── Canlı feed ─────────────────────────────────────── */
+  function setLive(msg) {
+    liveFeed.textContent = msg;
+    liveFeed.classList.add("active");
+  }
+
+  /* ── Flash bar (animasyonlu) ────────────────────────── */
+  function showSystemAlert(text, ms) {
+    ms = ms || 4500;
+    systemAlert.textContent = text;
+    systemAlert.classList.add("flash-visible");
+    clearTimeout(alertTimer);
+    alertTimer = setTimeout(() => {
+      systemAlert.classList.remove("flash-visible");
+    }, ms);
+  }
+
+  /* ── Mod ipuçları ───────────────────────────────────── */
+  function refreshModeHints() {
+    const v = modeSelect.value;
+    modeHintGrid.querySelectorAll(".mode-hint-item").forEach((el) => {
+      el.classList.toggle("active", el.getAttribute("data-mode") === v);
+    });
+  }
+
+  /* ── Buton yükleniyor durumu ────────────────────────── */
+  function setButtonLoading(btn, loading) {
+    btn.disabled = loading;
+    btn.classList.toggle("loading", loading);
+  }
+
+  /* ── Harita yükleniyor overlay ──────────────────────── */
+  function setMapLoading(loading) {
+    mapLoadingOverlay.classList.toggle("active", loading);
+    mapLoadingOverlay.setAttribute("aria-hidden", String(!loading));
+  }
+
+  /* ── Rota API çağrısı ───────────────────────────────── */
+  async function getRoute(x, y, opts) {
+    opts = opts || {};
+    setMapLoading(true);
+    setButtonLoading(recalcRouteBtn, true);
+
+    try {
+      const res  = await fetch("/route", {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify({ x, y, mode: modeSelect.value })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        resultBox.innerHTML = `<div class="error-box">${data.error || "Rota hesaplanamadı."}</div>`;
+        setLive("Rota üretilemedi: " + (data.error || "bilinmeyen hata"));
+        return false;
+      }
+
+      lastStart    = { x, y };
+      lastResponse = data;
+      renderResult(data);
+      redraw();
+
+      const extra = opts.afterClose ? " Yol kapanışı sonrası güzergâh yeniden optimize edildi." : "";
+      setLive(
+        `Başlangıç: (${data.start.x}, ${data.start.y}) → Toplanma: (${data.best_goal.x}, ${data.best_goal.y}). Güvenlik ${data.safety_score}/100, tahmini ${data.eta_min} dk.${extra}`
+      );
+      return true;
+    } catch (err) {
+      setLive("Sunucu bağlantı hatası. Lütfen tekrar deneyin.");
+      return false;
+    } finally {
+      setMapLoading(false);
+      setButtonLoading(recalcRouteBtn, false);
+    }
+  }
+
+  /* ── Yol kapatma ────────────────────────────────────── */
+  async function closeRoad(x, y) {
+    await fetch("/close-road", {
+      method:  "POST",
+      headers: { "Content-Type": "application/json" },
+      body:    JSON.stringify({ x, y })
+    });
+    if (lastStart) {
+      showSystemAlert("Kapanan segment kaydedildi — rota yeniden optimize ediliyor.");
+      await getRoute(lastStart.x, lastStart.y, { afterClose: true });
+    } else {
+      setLive("Yol segmenti kapatıldı. Önce haritadan başlangıç noktası seçin.");
+    }
+  }
+
+  /* ── Koordinat dönüşümü ─────────────────────────────── */
+  function canvasCoordsFromEvent(e) {
+    const rect   = canvas.getBoundingClientRect();
+    const scaleX = canvas.width  / rect.width;
+    const scaleY = canvas.height / rect.height;
+    return {
+      x: Math.round((e.clientX - rect.left) * scaleX),
+      y: Math.round((e.clientY - rect.top)  * scaleY)
+    };
+  }
+
+  /* ── Olay dinleyiciler ──────────────────────────────── */
+  canvas.addEventListener("click", async (e) => {
+    const { x, y } = canvasCoordsFromEvent(e);
+    if (closeRoadMode.checked) {
+      await closeRoad(x, y);
+    } else {
+      await getRoute(x, y, {});
+    }
+  });
+
+  canvas.addEventListener("mousemove", (e) => {
+    const { x, y } = canvasCoordsFromEvent(e);
+    coordHud.textContent = `CRS · ${x}, ${y}`;
+    coordHud.classList.add("active");
+  });
+
+  canvas.addEventListener("mouseleave", () => {
+    coordHud.textContent = "—";
+    coordHud.classList.remove("active");
+  });
+
+  toggleRisk.addEventListener("change", () => {
+    riskMap.classList.toggle("risk-hidden", !toggleRisk.checked);
+  });
+
+  toggleAlt.addEventListener("change", redraw);
+
+  modeSelect.addEventListener("change", () => {
+    refreshModeHints();
+    if (lastStart) {
+      getRoute(lastStart.x, lastStart.y, {});
+    }
+  });
+
+  recalcRouteBtn.addEventListener("click", async () => {
+    if (!lastStart) {
+      setLive("Önce haritadan başlangıç seçin; ardından yeniden hesaplama yapılabilir.");
+      return;
+    }
+    setLive("Mevcut başlangıç ile rota yeniden hesaplanıyor…");
+    await getRoute(lastStart.x, lastStart.y, {});
+  });
+
+  clearClosuresBtn.addEventListener("click", async () => {
+    clearClosuresBtn.disabled = true;
+    await fetch("/clear-closures", { method: "POST" });
+    clearClosuresBtn.disabled = false;
+
+    if (lastStart) {
+      setLive("Kapanan tüm segmentler temizlendi. Rota yenileniyor…");
+      await getRoute(lastStart.x, lastStart.y, {});
+    } else {
+      clearCanvas();
+      lastResponse = null;
+      resultBox.innerHTML = `
+        <div class="result-empty">
+          <div class="icon-placeholder" aria-hidden="true">◇</div>
+          <div>Kapanan yollar temizlendi. Başlangıç seçerek yeni rota üretin.</div>
+        </div>`;
+      setLive("Kapanan yol işaretleri sıfırlandı.");
+    }
+  });
+
+  /* ── Kapatma modu görsel bildirimi ──────────────────── */
+  closeRoadMode.addEventListener("change", () => {
+    if (closeRoadMode.checked) {
+      showSystemAlert("Yol kapatma modu aktif — haritada kapatmak istediğiniz segmente tıklayın.", 6000);
+      canvas.style.cursor = "not-allowed";
+    } else {
+      canvas.style.cursor = "crosshair";
+    }
+  });
+
+  /* ── Başlangıç ──────────────────────────────────────── */
+  if (!toggleRisk.checked) riskMap.classList.add("risk-hidden");
+  refreshModeHints();
+})();
+</script>
+</body>
+</html>
